@@ -1,9 +1,9 @@
-My app :D What i vibecoded
-Also sometimes i will update source code and not apk i will always upload apk but if i make small changes then im going to not really compile it
-like some small bug fixes its andrioid 12 to latest
+## My app :D What i vibecoded (lol)
+Sometimes im going to upload the apk sometimes not mainly if it isnt really a big bug fix or etc
+Android 12 - latest schould work.
 
-Goals:
+## Goals:
 Add a settings page
 
-Issues that are known:
-Instagram dosent work well the playback dosent work.
+## Issues that are known:
+Insta doesnt work well with playback
