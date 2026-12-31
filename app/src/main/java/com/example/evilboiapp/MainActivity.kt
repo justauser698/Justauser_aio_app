@@ -1,6 +1,9 @@
 package com.example.evilboiapp
 
+import android.app.UiModeManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
@@ -11,33 +14,43 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import java.net.HttpURLConnection
-import java.net.URL
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -64,24 +78,102 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import com.example.evilboiapp.ui.theme.EvilboiappTheme
 
+private const val PREFS_NAME = "app_prefs"
+private const val KEY_DARK_MODE = "dark_mode"
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedDark = if (prefs.contains(KEY_DARK_MODE)) {
+            prefs.getBoolean(KEY_DARK_MODE, false)
+        } else {
+            null
+        }
+        if (savedDark != null) {
+            val targetNightMask = if (savedDark) {
+                Configuration.UI_MODE_NIGHT_YES
+            } else {
+                Configuration.UI_MODE_NIGHT_NO
+            }
+            val currentNightMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            if (currentNightMask != targetNightMask) {
+                applyAppNightMode(savedDark)
+            }
+            syncSiteThemeCookies(savedDark)
+            applySystemBarTheme(savedDark)
+        } else {
+            enableEdgeToEdge()
+        }
         setContent {
-            EvilboiappTheme {
-                EvilboiappApp()
+            val systemDark = isSystemInDarkTheme()
+            var isDark by remember { mutableStateOf(savedDark ?: systemDark) }
+
+            LaunchedEffect(isDark) {
+                applySystemBarTheme(isDark)
+            }
+
+            EvilboiappTheme(darkTheme = isDark) {
+                EvilboiappApp(
+                    isDark = isDark,
+                    onThemeChange = { selectedDark ->
+                        if (selectedDark != isDark) {
+                            prefs.edit().putBoolean(KEY_DARK_MODE, selectedDark).apply()
+                            syncSiteThemeCookies(selectedDark)
+                            isDark = selectedDark
+                            applySystemBarTheme(selectedDark)
+                            val targetNightMask = if (selectedDark) {
+                                Configuration.UI_MODE_NIGHT_YES
+                            } else {
+                                Configuration.UI_MODE_NIGHT_NO
+                            }
+                            val currentNightMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                            applyAppNightMode(selectedDark)
+                            if (currentNightMask == targetNightMask) {
+                                recreate()
+                            }
+                        }
+                    }
+                )
             }
         }
+    }
+
+    private fun applyAppNightMode(isDark: Boolean) {
+        val uiModeManager = getSystemService(UiModeManager::class.java)
+        val targetMode = if (isDark) {
+            UiModeManager.MODE_NIGHT_YES
+        } else {
+            UiModeManager.MODE_NIGHT_NO
+        }
+        uiModeManager?.setApplicationNightMode(targetMode)
+    }
+
+    private fun applySystemBarTheme(isDark: Boolean) {
+        enableEdgeToEdge(
+            statusBarStyle = if (isDark) {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            },
+            navigationBarStyle = if (isDark) {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            }
+        )
     }
 }
 
 @PreviewScreenSizes
 @Composable
 fun EvilboiappApp(
-    isDark: Boolean = isSystemInDarkTheme()
+    isDark: Boolean = isSystemInDarkTheme(),
+    onThemeChange: (Boolean) -> Unit = {}
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.WEB) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
@@ -94,6 +186,7 @@ fun EvilboiappApp(
 
     // Create and remember WebViews for each tab
     val webViews = remember {
+        syncSiteThemeCookies(isDark)
         AppDestinations.entries.associateWith { destination ->
             WebView(context).apply {
                 // Re-enable hardware acceleration (critical for video playback like Reels/YouTube)
@@ -142,83 +235,6 @@ fun EvilboiappApp(
                         }
                         return false
                     }
-
-                    // For API 33+ some pages run very early; intercept the main document and inject a small script
-                    // so prefers-color-scheme is present before page scripts execute.
-                    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
-                        try {
-                            if (request?.isForMainFrame == true) {
-                                val reqUrl = request.url?.toString() ?: return null
-                                if (!(reqUrl.startsWith("http://") || reqUrl.startsWith("https://"))) return null
-
-                                val url = URL(reqUrl)
-                                val conn = url.openConnection() as HttpURLConnection
-                                conn.requestMethod = "GET"
-                                conn.instanceFollowRedirects = true
-                                // copy User-Agent so servers return same HTML
-                                conn.setRequestProperty("User-Agent", settings.userAgentString ?: "")
-                                conn.connectTimeout = 5000
-                                conn.readTimeout = 5000
-
-                                val contentType = conn.contentType ?: ""
-                                val mime = contentType.substringBefore(';').trim().lowercase()
-
-                                if (mime != "text/html") {
-                                    return null
-                                }
-
-                                val charset = contentType.substringAfter("charset=", "utf-8")
-                                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-
-                                // Build injection script reflecting the current theme stored in view.tag (updated when theme changes)
-                                val curDark = (view?.tag as? Boolean) ?: false
-                                val inject = """
-                                    <script>
-                                      (function(isDark){
-                                        try{
-                                          const origMatch = window.matchMedia.bind(window);
-                                          function createMQL(query){
-                                            const matches = query.indexOf('prefers-color-scheme') !== -1 && isDark === true;
-                                            const listeners = [];
-                                            const mql = {
-                                              matches: matches,
-                                              media: query,
-                                              onchange: null,
-                                              addListener: function(cb){ if(typeof cb === 'function') listeners.push(cb); },
-                                              removeListener: function(cb){ const i = listeners.indexOf(cb); if(i>-1) listeners.splice(i,1); },
-                                              addEventListener: function(type, cb){ if(type === 'change' && typeof cb === 'function') listeners.push(cb); },
-                                              removeEventListener: function(type, cb){ if(type === 'change'){ const i = listeners.indexOf(cb); if(i>-1) listeners.splice(i,1); } },
-                                              dispatchEvent: function(ev){ listeners.forEach(function(cb){ try{ cb(ev); }catch(e){} }); return true; }
-                                            };
-                                            return mql;
-                                          }
-                                          window.matchMedia = function(query){
-                                            if (query && query.indexOf('prefers-color-scheme') !== -1) {
-                                              return createMQL(query);
-                                            }
-                                            return origMatch(query);
-                                          };
-                                          try{ window.dispatchEvent(new Event('prefers-color-scheme-changed')); }catch(e){}
-                                        }catch(e){}
-                                      })(${curDark});
-                                    </script>
-                                """.trimIndent()
-
-                                // Insert before </head> when possible, else prepend
-                                val modified = if (body.contains("</head>", ignoreCase = true)) {
-                                    body.replaceFirst("</head>", "${inject}</head>")
-                                } else {
-                                    inject + body
-                                }
-
-                                val bytes = modified.toByteArray(Charsets.UTF_8)
-                                return android.webkit.WebResourceResponse("text/html", charset, java.io.ByteArrayInputStream(bytes))
-                            }
-                        } catch (_: Exception) {
-                            // best-effort; fall back to default handling
-                        }
-                        return null
-                    }
                 }
                 webChromeClient = WebChromeClient()
                 @Suppress("SetJavaScriptEnabled")
@@ -248,48 +264,56 @@ fun EvilboiappApp(
     val activeWebView = webViews[currentDestination]
 
     // Handle physical back button
-    BackHandler(enabled = canGoBack) {
-        activeWebView?.goBack()
+    BackHandler(enabled = showSettings || canGoBack) {
+        if (showSettings) {
+            showSettings = false
+        } else {
+            activeWebView?.goBack()
+        }
     }
 
     LaunchedEffect(currentDestination) {
         canGoBack = activeWebView?.canGoBack() == true
     }
 
-    // Sync theme settings and refresh browser when it changes
+    // Sync theme settings and refresh browser when it changes after initial creation
+    var isFirstThemeEffect by remember { mutableStateOf(true) }
     LaunchedEffect(isDark) {
+        if (isFirstThemeEffect) {
+            isFirstThemeEffect = false
+            return@LaunchedEffect
+        }
+        syncSiteThemeCookies(isDark)
         webViews.values.forEach { webView ->
             webView.applyTheme(isDark)
-            // store current theme on the view so intercepted requests can use it
-            webView.tag = isDark
-            webView.injectPrefersColorScheme(isDark)
             webView.post {
-                // Force a network reload so sites re-evaluate prefers-color-scheme
-                try {
-                    webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                    webView.clearCache(true)
-                    webView.reload()
-                } catch (_: Exception) {}
-                // Restore normal caching after reload
-                try { webView.settings.cacheMode = WebSettings.LOAD_DEFAULT } catch (_: Exception) {}
+                try { webView.clearCache(true) } catch (_: Exception) {}
+                try { webView.reload() } catch (_: Exception) {}
             }
         }
     }
 
-    NavigationSuiteScaffold(
-        navigationSuiteItems = {
-            AppDestinations.entries.forEach {
-                item(
-                    icon = { Icon(painterResource(it.icon), it.label) },
-                    label = { Text(it.label) },
-                    selected = it == currentDestination,
-                    onClick = { currentDestination = it }
-                )
-            }
-        }
-    ) {
-        Scaffold(
-            topBar = {
+    Scaffold(
+        topBar = {
+            if (showSettings) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { showSettings = false }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                    }
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -306,10 +330,10 @@ fun EvilboiappApp(
                     }
 
                     // URL Bar
-                    var textState by remember(currentUrls[currentDestination]) { 
-                        mutableStateOf(currentUrls[currentDestination] ?: "") 
+                    var textState by remember(currentUrls[currentDestination]) {
+                        mutableStateOf(currentUrls[currentDestination] ?: "")
                     }
-                    
+
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -348,19 +372,65 @@ fun EvilboiappApp(
                     }
 
                     IconButton(onClick = { activeWebView?.post {
-                        try { activeWebView.settings.cacheMode = WebSettings.LOAD_NO_CACHE } catch (_: Exception) {}
+                        syncSiteThemeCookies(isDark)
+                        try { activeWebView.applyTheme(isDark) } catch (_: Exception) {}
                         try { activeWebView.clearCache(true) } catch (_: Exception) {}
-                        try { activeWebView.tag = isDark } catch (_: Exception) {}
-                        try { activeWebView.injectPrefersColorScheme(isDark) } catch (_: Exception) {}
                         try { activeWebView.reload() } catch (_: Exception) {}
-                        try { activeWebView.settings.cacheMode = WebSettings.LOAD_DEFAULT } catch (_: Exception) {}
                     } }) {
                         Icon(Icons.Default.Refresh, "Reload")
                     }
                 }
             }
-        ) { innerPadding ->
-            Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+        },
+        bottomBar = {
+            NavigationBar {
+                AppDestinations.entries.forEach { destination ->
+                    NavigationBarItem(
+                        icon = { Icon(painterResource(destination.icon), destination.label) },
+                        label = { Text(destination.label) },
+                        selected = !showSettings && destination == currentDestination,
+                        onClick = {
+                            showSettings = false
+                            currentDestination = destination
+                        }
+                    )
+                }
+                Box(contentAlignment = Alignment.Center) {
+                    IconButton(onClick = { showMoreMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "More options")
+                    }
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Settings") },
+                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                            onClick = {
+                                showMoreMenu = false
+                                showSettings = true
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+            if (showSettings) {
+                SettingsScreen(
+                    isDark = isDark,
+                    onSelectTheme = { selectedDark ->
+                        if (selectedDark != isDark) {
+                            webViews.values.forEach { webView ->
+                                try { webView.clearCache(true) } catch (_: Exception) {}
+                            }
+                            syncSiteThemeCookies(selectedDark)
+                            onThemeChange(selectedDark)
+                        }
+                    }
+                )
+            } else {
                 webViews.forEach { (destination, webView) ->
                     if (destination == currentDestination) {
                         AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
@@ -368,6 +438,78 @@ fun EvilboiappApp(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    isDark: Boolean,
+    onSelectTheme: (Boolean) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(vertical = 8.dp)
+    ) {
+        Text(
+            text = "Appearance",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+
+        ThemeOptionRow(
+            title = "Light Mode",
+            selected = !isDark,
+            onClick = { onSelectTheme(false) }
+        )
+
+        ThemeOptionRow(
+            title = "Dark Mode",
+            selected = isDark,
+            onClick = { onSelectTheme(true) }
+        )
+
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp))
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Text(
+            text = "justauser app 2026-2026",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(bottom = 24.dp)
+        )
+    }
+}
+
+@Composable
+private fun ThemeOptionRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = onClick
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
@@ -401,46 +543,59 @@ private fun WebView.applyTheme(isDark: Boolean) {
     } catch (_: Throwable) { /* best-effort */ }
 }
 
-private fun WebView.injectPrefersColorScheme(isDark: Boolean) {
-    // More robust JS shim for window.matchMedia to help pages honour the spoofed system theme.
-    val boolStr = if (isDark) "true" else "false"
-    val js = """
-        (function(isDark){
-          try{
-            const origMatch = window.matchMedia.bind(window);
+private fun syncSiteThemeCookies(isDark: Boolean) {
+    try {
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
 
-            function createMQL(query){
-              const matches = query.indexOf('prefers-color-scheme') !== -1 && isDark === true;
-              const listeners = [];
-              const mql = {
-                matches: matches,
-                media: query,
-                onchange: null,
-                addListener: function(cb){ if(typeof cb === 'function') listeners.push(cb); },
-                removeListener: function(cb){ const i = listeners.indexOf(cb); if(i>-1) listeners.splice(i,1); },
-                addEventListener: function(type, cb){ if(type === 'change' && typeof cb === 'function') listeners.push(cb); },
-                removeEventListener: function(type, cb){ if(type === 'change'){ const i = listeners.indexOf(cb); if(i>-1) listeners.splice(i,1); } },
-                dispatchEvent: function(ev){ listeners.forEach(function(cb){ try{ cb(ev); }catch(e){} }); return true; }
-              };
-              return mql;
+        // Sync YouTube PREF cookie f6 dark-mode bit (0x400) while preserving all other PREF values.
+        val ytUrl = "https://www.youtube.com"
+        val existingCookies = cookieManager.getCookie(ytUrl)
+        val prefValue = existingCookies
+            ?.split(';')
+            ?.map { it.trim() }
+            ?.firstOrNull { it.startsWith("PREF=") }
+            ?.removePrefix("PREF=")
+
+        val params = linkedMapOf<String, String>()
+        prefValue
+            ?.split('&')
+            ?.filter { it.contains('=') }
+            ?.forEach { pair ->
+                val key = pair.substringBefore('=')
+                val value = pair.substringAfter('=')
+                if (key.isNotEmpty()) {
+                    params[key] = value
+                }
             }
 
-            window.matchMedia = function(query){
-              if (query && query.indexOf('prefers-color-scheme') !== -1) {
-                return createMQL(query);
-              }
-              return origMatch(query);
-            };
+        val currentF6 = params["f6"]?.toLongOrNull(16) ?: 0L
+        val updatedF6 = if (isDark) {
+            currentF6 or 0x400L
+        } else {
+            currentF6 and 0x400L.inv()
+        }
 
-            // Notify any listeners on the document/window that theme changed
-            try{ window.dispatchEvent(new Event('prefers-color-scheme-changed')); }catch(e){}
-          }catch(e){}
-        })($boolStr);
-    """.trimIndent()
+        if (updatedF6 != 0L) {
+            params["f6"] = updatedF6.toString(16)
+        } else {
+            params.remove("f6")
+        }
 
-    try {
-        post { evaluateJavascript(js, null) }
-    } catch (_: Throwable) { /* ignore */ }
+        val newPref = params.entries.joinToString("&") { "${it.key}=${it.value}" }
+        if (newPref.isNotEmpty()) {
+            cookieManager.setCookie(
+                ytUrl,
+                "PREF=$newPref; domain=.youtube.com; path=/; Secure; SameSite=Lax"
+            )
+        } else if (prefValue != null) {
+            cookieManager.setCookie(
+                ytUrl,
+                "PREF=; domain=.youtube.com; path=/; Max-Age=0; Secure; SameSite=Lax"
+            )
+        }
+        cookieManager.flush()
+    } catch (_: Throwable) { /* best-effort */ }
 }
 
 enum class AppDestinations(
