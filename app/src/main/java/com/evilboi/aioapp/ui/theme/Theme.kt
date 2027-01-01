@@ -1,4 +1,4 @@
-package com.example.evilboiapp.ui.theme
+package com.evilboi.aioapp.ui.theme
 
 import android.app.Activity
 import android.os.Build
