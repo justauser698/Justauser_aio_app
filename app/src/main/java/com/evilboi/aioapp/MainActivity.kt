@@ -1,7 +1,6 @@
-package com.example.evilboiapp
+package com.evilboi.aioapp
 
 import android.app.UiModeManager
-import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -76,7 +75,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
-import com.example.evilboiapp.ui.theme.EvilboiappTheme
+import com.evilboi.aioapp.ui.theme.EvilboiappTheme
+import androidx.core.content.edit
 
 private const val PREFS_NAME = "app_prefs"
 private const val KEY_DARK_MODE = "dark_mode"
@@ -84,7 +84,7 @@ private const val KEY_DARK_MODE = "dark_mode"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val savedDark = if (prefs.contains(KEY_DARK_MODE)) {
             prefs.getBoolean(KEY_DARK_MODE, false)
         } else {
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                     isDark = isDark,
                     onThemeChange = { selectedDark ->
                         if (selectedDark != isDark) {
-                            prefs.edit().putBoolean(KEY_DARK_MODE, selectedDark).apply()
+                            prefs.edit { putBoolean(KEY_DARK_MODE, selectedDark) }
                             syncSiteThemeCookies(selectedDark)
                             isDark = selectedDark
                             applySystemBarTheme(selectedDark)
@@ -251,7 +251,7 @@ fun EvilboiappApp(
 
                     // Chrome-like User Agent that triggers dark mode on Google, YouTube, and Instagram
                     // Added a specific version and platform that Google Search honors for dark mode
-                    // Also it dosent matter that is andrioid 13 it will work on older versions also
+                    // Also it doesn't matter that the user agent is Android 13, it works on older versions as well
                     // noinspection SpellCheckingInspection
                     userAgentString = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                 }
@@ -431,7 +431,7 @@ fun EvilboiappApp(
                     }
                 )
             } else {
-                webViews.forEach { (destination, webView) ->
+                webViews.forEach { [destination, webView] ->
                     if (destination == currentDestination) {
                         AndroidView(factory = { webView }, modifier = Modifier.fillMaxSize())
                     }
